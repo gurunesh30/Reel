@@ -18,30 +18,23 @@ interface SeatItemProps {
 }
 
 export function SeatItem({ seat, rowIndex = 0, colIndex = 0, onToggle, onNavigate }: SeatItemProps) {
-  const isClickable = seat.status === 'available' || seat.status === 'held_by_you';
+  // Visual & interaction precedence: server finality (BOOKED) ALWAYS outranks held/selected state
+  const isBooked = seat.status === 'booked';
+  const isHeldByOthers = !isBooked && seat.status === 'held_by_others';
+  const isHeldByYou = !isBooked && !isHeldByOthers && seat.status === 'held_by_you';
+  const isClickable = !isBooked && !isHeldByOthers;
 
-  // Specific state styling adhering to Section 1 & Section 4
   const getStatusStyles = () => {
-    switch (seat.status) {
-      case 'available':
-        // Available: Forest Green border / Charcoal core
-        return 'border border-[#26523C] bg-[#16191E] text-gray-400 hover:border-emerald-400 hover:bg-[#1B3B2B]/50 hover:text-white';
-
-      case 'held_by_you':
-        // Held by You: Solid Forest Green with glowing outline
-        return 'bg-[#26523C] border-2 border-emerald-400 text-white shadow-[0_0_14px_#26523C] ring-2 ring-emerald-500/50';
-
-      case 'held_by_others':
-        // Held by Others (SSE Live Update): Crimson Red crosshatch / outline
-        return 'seat-crosshatch-crimson';
-
-      case 'booked':
-        // Booked: Solid Charcoal Black (blends into grid backdrop)
-        return 'bg-[#0F1115] border border-white/5 text-gray-700 cursor-not-allowed opacity-40';
-
-      default:
-        return 'border border-[#26523C] bg-[#16191E] text-gray-400';
+    if (isBooked) {
+      return 'bg-[#0F1115] border border-white/5 text-gray-700 cursor-not-allowed opacity-40';
     }
+    if (isHeldByOthers) {
+      return 'seat-crosshatch-crimson cursor-not-allowed';
+    }
+    if (isHeldByYou) {
+      return 'bg-[#26523C] border-2 border-emerald-400 text-white shadow-[0_0_14px_#26523C] ring-2 ring-emerald-500/50';
+    }
+    return 'border border-[#26523C] bg-[#16191E] text-gray-400 hover:border-emerald-400 hover:bg-[#1B3B2B]/50 hover:text-white';
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -57,15 +50,18 @@ export function SeatItem({ seat, rowIndex = 0, colIndex = 0, onToggle, onNavigat
       <motion.button
         type="button"
         disabled={!isClickable}
+        aria-disabled={!isClickable}
         data-seat-row={rowIndex}
         data-seat-col={colIndex}
-        onClick={() => onToggle(seat.id)}
+        onClick={() => {
+          if (isClickable) onToggle(seat.id);
+        }}
         onKeyDown={handleKeyDown}
         whileHover={isClickable ? { scale: 1.12, zIndex: 10 } : undefined}
         whileTap={isClickable ? { scale: 0.88 } : undefined}
         transition={{ type: 'spring', stiffness: 500, damping: 25 }}
-        aria-pressed={seat.status === 'held_by_you'}
-        aria-label={`Seat ${seat.row}${seat.seatNumber}, ${seat.tier}, ${seat.status.replace(/_/g, ' ')}, $${seat.price}`}
+        aria-pressed={isHeldByYou}
+        aria-label={`Seat ${seat.row}${seat.seatNumber}, ${seat.tier}, ${isBooked ? 'booked' : seat.status.replace(/_/g, ' ')}, $${seat.price}`}
         className={cn(
           'hit-slop-12 relative flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400',
           'w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[10px] sm:text-xs font-semibold select-none transition-colors duration-150',
@@ -79,7 +75,7 @@ export function SeatItem({ seat, rowIndex = 0, colIndex = 0, onToggle, onNavigat
         </span>
 
         {/* VIP Small Diamond Dot */}
-        {seat.tier === 'VIP' && seat.status === 'available' && (
+        {seat.tier === 'VIP' && !isBooked && seat.status === 'available' && (
           <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 bg-amber-400 rounded-full" />
         )}
       </motion.button>

@@ -12,13 +12,16 @@ import {
   ArrowRight,
   Film,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useBooking } from '../context/BookingContext';
 import { api, BookingReceipt } from '../services/api';
+import { streamService } from '../services/streamService';
 import { TimerBanner } from '../components/booking/TimerBanner';
 import { triggerSuccessToast, triggerConflictAlert } from '../components/shared/UndoToast';
 import { cn } from '../utils/cn';
 
 export function PaymentPage() {
+  const queryClient = useQueryClient();
   const {
     selectedMovie,
     selectedShow,
@@ -46,6 +49,31 @@ export function PaymentPage() {
   const convenienceFee = selectedSeats.length > 0 ? 2.5 : 0;
   const totalAmount = subtotal + tax + convenienceFee;
 
+  const finalizeClientBookingState = useCallback(
+    (showId: string, bookedSeatIds: string[]) => {
+      // Clear local selected state, hold timer, and pending auth-redirect payload
+      setHoldExpiresAt(null);
+      setSelectedSeats([]);
+      clearPendingBooking();
+
+      // Invalidate/evict any stale prefetched seatMap cache entry
+      void queryClient.invalidateQueries({ queryKey: ['seatMap', showId] });
+      queryClient.removeQueries({ queryKey: ['seatMap', showId] });
+
+      // Broadcast SEAT_BOOKED so any mounted listener flips seats immediately
+      bookedSeatIds.forEach((seatId) => {
+        streamService.broadcastEvent({
+          type: 'SEAT_BOOKED',
+          showId,
+          seatId,
+          userId: currentUser.email,
+          timestamp: Date.now(),
+        });
+      });
+    },
+    [setHoldExpiresAt, setSelectedSeats, clearPendingBooking, queryClient, currentUser.email]
+  );
+
   const handleHoldExpire = useCallback(() => {
     if (hasExpiredRef.current) return;
     hasExpiredRef.current = true;
@@ -65,6 +93,8 @@ export function PaymentPage() {
   const handleConfirmPayment = async () => {
     if (!selectedShow) return;
     setIsProcessingPayment(true);
+    const bookedSeatIds = selectedSeats.map((s) => s.id);
+    const seatLabels = selectedSeats.map((s) => `${s.row}${s.seatNumber}`);
 
     try {
       const response = await api.processPayment({
@@ -76,16 +106,15 @@ export function PaymentPage() {
         format: selectedShow.format,
         showTime: selectedShow.startTime,
         showDate: selectedShow.date,
-        seats: selectedSeats.map((s) => `${s.row}${s.seatNumber}`),
+        seats: seatLabels,
+        seatIds: bookedSeatIds,
         totalAmount: subtotal,
         userName: currentUser.name,
         userEmail: currentUser.email,
         idempotencyKey,
       });
 
-      setHoldExpiresAt(null);
-      setSelectedSeats([]);
-      clearPendingBooking();
+      finalizeClientBookingState(selectedShow.id, bookedSeatIds);
       setReceipt(response);
       triggerSuccessToast('Tickets confirmed! Pass generated.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -102,7 +131,7 @@ export function PaymentPage() {
         format: selectedShow.format,
         showTime: selectedShow.startTime,
         showDate: selectedShow.date,
-        seats: selectedSeats.map((s) => `${s.row}${s.seatNumber}`),
+        seats: seatLabels,
         totalAmount,
         taxAmount: tax,
         convenienceFee,
@@ -112,9 +141,7 @@ export function PaymentPage() {
         qrCodeData: `REELPASS-${idempotencyKey}`,
         bookedAt: new Date().toISOString(),
       };
-      setHoldExpiresAt(null);
-      setSelectedSeats([]);
-      clearPendingBooking();
+      finalizeClientBookingState(selectedShow.id, bookedSeatIds);
       setReceipt(fallbackReceipt);
       triggerSuccessToast('Booking confirmed successfully!');
       window.scrollTo({ top: 0, behavior: 'smooth' });

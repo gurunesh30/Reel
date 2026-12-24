@@ -41,7 +41,7 @@ export function SeatGrid({
     let isMounted = true;
     setInitialLoading(true);
 
-    api.getSeatMap(show.id)
+    api.getSeatMap(show.id, userId)
       .then((seats) => {
         if (isMounted) {
           setRawSeats(seats);
@@ -56,7 +56,7 @@ export function SeatGrid({
     return () => {
       isMounted = false;
     };
-  }, [show.id]);
+  }, [show.id, userId]);
 
   // Optimistic Seat Locking Hook (Micro-UX #2 & #4)
   const {
@@ -107,7 +107,7 @@ export function SeatGrid({
       updateSeatStatus(seatId, newStatus);
     },
     onReconnect: () => {
-      api.getSeatMap(show.id)
+      api.getSeatMap(show.id, userId)
         .then((freshSeats) => {
           setRawSeats(freshSeats);
         })

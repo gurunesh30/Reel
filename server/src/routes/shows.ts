@@ -141,9 +141,11 @@ router.get('/:showId/seats', validate({ params: showIdParamSchema }), async (req
     }
 
     const seats = show.screen.seats.map((seat, idx) => {
+      const isBooked = bookedSeatIds.has(seat.seat_id);
       const rawOwner = holdOwners[idx];
-      const heldByUserId = rawOwner ? rawOwner.replace(/^(user|guest):/, '') : undefined;
-      const status = bookedSeatIds.has(seat.seat_id)
+      const heldByUserId =
+        !isBooked && rawOwner ? rawOwner.replace(/^(user|guest):/, '') : undefined;
+      const status = isBooked
         ? 'booked'
         : heldByUserId
         ? 'held'
@@ -160,6 +162,7 @@ router.get('/:showId/seats', validate({ params: showIdParamSchema }), async (req
       };
     });
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ showId, seats });
   } catch (err) {
     next(err);

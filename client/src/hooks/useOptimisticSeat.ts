@@ -36,11 +36,15 @@ export function useOptimisticSeat({
   }, [selectedSeats]);
 
   // Update a single seat from SSE or remote event
+  // Server finality rule: permanent BOOKED status can never be downgraded by transient hold/release events
   const updateSeatStatus = useCallback((seatId: string, newStatus: SeatStatus) => {
     setSeats((prevSeats) =>
       prevSeats.map((seat) => {
         if (seat.id !== seatId) return seat;
-        // Do not overwrite user's own active hold unless explicit conflict/expiry
+        if (seat.status === 'booked' && newStatus !== 'booked') {
+          return seat;
+        }
+        // Do not overwrite user's own active hold with another user's optimistic hold event
         if (seat.status === 'held_by_you' && newStatus === 'held_by_others') {
           return seat;
         }
@@ -49,9 +53,17 @@ export function useOptimisticSeat({
     );
   }, []);
 
-  // Set entire seat array (e.g. initial load or show change)
+  // Set entire seat array (e.g. initial load, show change, or reconnect resync)
+  // Server BOOKED always wins and drops any stale local selection
   const setAllSeats = useCallback((newSeats: Seat[]) => {
-    setSeats(newSeats);
+    setSeats((prevSeats) => {
+      const previouslyBooked = new Set(prevSeats.filter((s) => s.status === 'booked').map((s) => s.id));
+      return newSeats.map((seat) =>
+        seat.status === 'booked' || previouslyBooked.has(seat.id)
+          ? { ...seat, status: 'booked' as SeatStatus }
+          : seat
+      );
+    });
   }, []);
 
   // Toggle seat selection with optimistic UI and 409 Conflict rollback

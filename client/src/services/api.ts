@@ -166,13 +166,22 @@ export const MOCK_THEATRES: Theatre[] = [
   { id: 'th-5', name: 'BFI Royal Cinema', city: 'Neo-Tokyo', location: 'Shinjuku Center 4F', distanceKm: 0.9 },
 ];
 
-// Active In-Memory Seat State Store (simulating Redis hold locks)
+// Active In-Memory Seat State Stores (simulating Redis hold locks + PostgreSQL bookings)
 const activeSeatHolds: Map<string, { userId: string; expiresAt: number; status: SeatStatus }> = new Map();
+const bookedSeats: Set<string> = new Set();
 
-// Helper to generate seat map
-export function generateShowSeats(showId: string, basePrice: number): Seat[] {
+function resolveCanonicalSeatId(showId: string, seatKey: string): string {
+  return seatKey.startsWith(`${showId}_`) ? seatKey : `${showId}_${seatKey}`;
+}
+
+// Helper to generate seat map with strict finality precedence:
+// 1. Permanent BOOKED records (PostgreSQL) always win over transient holds (Redis)
+// 2. Active non-expired hold locks
+// 3. Available
+export function generateShowSeats(showId: string, basePrice: number, currentUserId?: string): Seat[] {
   const rows = ['A', 'B', 'C', 'D', 'E', 'F'];
   const seats: Seat[] = [];
+  const now = Date.now();
 
   rows.forEach((row, rowIndex) => {
     const isVip = rowIndex >= 4;
@@ -180,17 +189,35 @@ export function generateShowSeats(showId: string, basePrice: number): Seat[] {
 
     for (let num = 1; num <= 10; num++) {
       const seatId = `${showId}_${row}${num}`;
-      
-      // Determine initial state
-      let status: SeatStatus = 'available';
-      const existingHold = activeSeatHolds.get(seatId);
 
-      if (existingHold && existingHold.expiresAt > Date.now()) {
-        status = existingHold.status;
+      // Clean expired transient holds
+      const existingHold = activeSeatHolds.get(seatId);
+      if (existingHold && existingHold.expiresAt <= now) {
+        activeSeatHolds.delete(seatId);
+      }
+
+      const isPreSeededBooked = (rowIndex === 0 && (num === 4 || num === 5)) || (rowIndex === 2 && num === 7);
+      const isBooked = bookedSeats.has(seatId) || isPreSeededBooked;
+
+      let status: SeatStatus = 'available';
+      let heldByUserId: string | undefined;
+      let expiresAt: number | undefined;
+
+      if (isBooked) {
+        status = 'booked';
       } else {
-        // Pre-seed some booked seats for realistic realism
-        if ((rowIndex === 0 && (num === 4 || num === 5)) || (rowIndex === 2 && num === 7)) {
-          status = 'booked';
+        const liveHold = activeSeatHolds.get(seatId);
+        if (liveHold && liveHold.expiresAt > now) {
+          const normalizedCaller = currentUserId?.replace(/^(user|guest):/, '');
+          const normalizedOwner = liveHold.userId.replace(/^(user|guest):/, '');
+          status =
+            liveHold.status === 'booked'
+              ? 'booked'
+              : normalizedCaller && normalizedOwner === normalizedCaller
+              ? 'held_by_you'
+              : 'held_by_others';
+          heldByUserId = status === 'booked' ? undefined : liveHold.userId;
+          expiresAt = status === 'booked' ? undefined : liveHold.expiresAt;
         } else if (rowIndex === 3 && num === 6) {
           status = 'held_by_others';
         }
@@ -205,7 +232,8 @@ export function generateShowSeats(showId: string, basePrice: number): Seat[] {
         tier: isVip ? 'VIP' : 'Standard',
         price: seatPrice,
         status,
-        expiresAt: existingHold?.expiresAt,
+        heldByUserId,
+        expiresAt,
       });
     }
   });
@@ -268,9 +296,56 @@ export const api = {
     return shows;
   },
 
-  async getSeatMap(showId: string): Promise<Seat[]> {
+  async getSeatMap(showId: string, currentUserId?: string): Promise<Seat[]> {
+    const apiBase = (
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
+    if (apiBase) {
+      const res = await fetch(`${apiBase}/api/shows/${encodeURIComponent(showId)}/seats`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        throw new Error('Failed to fetch seat map');
+      }
+      const data = await res.json();
+      const normalizedCaller = currentUserId?.replace(/^(user|guest):/, '');
+      return (data.seats ?? []).map((seat: {
+        seatId: string;
+        row: string;
+        seatNumber: number;
+        tier: string;
+        price: number;
+        status: string;
+        heldByUserId?: string;
+      }): Seat => {
+        const rawStatus = String(seat.status).toLowerCase();
+        const normalizedOwner = seat.heldByUserId?.replace(/^(user|guest):/, '');
+        let status: SeatStatus = 'available';
+        if (rawStatus === 'booked' || rawStatus === 'confirmed') {
+          status = 'booked';
+        } else if (rawStatus === 'held') {
+          status = normalizedCaller && normalizedOwner === normalizedCaller ? 'held_by_you' : 'held_by_others';
+        }
+        return {
+          id: seat.seatId,
+          screenId: 'screen-101',
+          showId,
+          seatNumber: seat.seatNumber,
+          row: seat.row,
+          tier: seat.tier.toUpperCase() === 'VIP' ? 'VIP' : 'Standard',
+          price: seat.price,
+          status,
+          heldByUserId: status === 'booked' ? undefined : seat.heldByUserId,
+        };
+      });
+    }
+
     await new Promise((res) => setTimeout(res, 110));
-    return generateShowSeats(showId, 18);
+    return generateShowSeats(showId, 18, currentUserId);
   },
 
   /**
@@ -321,6 +396,12 @@ export const api = {
     }
 
     await new Promise((res) => setTimeout(res, 150));
+
+    if (bookedSeats.has(seatId)) {
+      const err = new Error('This seat has already been booked!');
+      (err as unknown as { status: number }).status = 409;
+      throw err;
+    }
 
     const existing = activeSeatHolds.get(seatId);
     if (existing && existing.expiresAt > Date.now() && existing.userId !== userId) {
@@ -471,6 +552,7 @@ export const api = {
     showTime: string;
     showDate: string;
     seats: string[];
+    seatIds?: string[];
     totalAmount: number;
     userName: string;
     userEmail: string;
@@ -478,13 +560,16 @@ export const api = {
   }): Promise<BookingReceipt> {
     await new Promise((res) => setTimeout(res, 400));
 
-    // Commit seats as BOOKED permanently
-    payload.seats.forEach((seatId) => {
-      activeSeatHolds.set(seatId, {
-        userId: payload.userEmail,
-        expiresAt: Date.now() + 86400 * 1000,
-        status: 'booked',
-      });
+    // Commit canonical seat IDs as permanently BOOKED and delete transient hold keys
+    // (mirrors PostgreSQL COMMIT + Redis DEL hold:show_{id}:seat_{id})
+    const keysToCommit = new Set<string>([
+      ...(payload.seatIds ?? []),
+      ...payload.seats.map((seat) => resolveCanonicalSeatId(payload.showId, seat)),
+    ]);
+
+    keysToCommit.forEach((seatId) => {
+      bookedSeats.add(seatId);
+      activeSeatHolds.delete(seatId);
     });
 
     const taxAmount = Number((payload.totalAmount * 0.08).toFixed(2));
