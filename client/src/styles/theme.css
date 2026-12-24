@@ -1,39 +1,45 @@
 /* Cinema Theatre Booking System - Cinematic Design System & Theme Foundations */
 
 :root {
-  /* Color Palette Foundations */
-  --color-charcoal-bg: #0F1115;
-  --color-charcoal-surface: #16191E;
-  --color-charcoal-elevated: #1F232B;
-  --color-charcoal-border: #2A303C;
-  --color-charcoal-muted: #8E95A5;
+  /* Locked Color Palette Foundations */
+  --color-charcoal-bg: #0E0F12;
+  --color-charcoal-surface: #16181D;
+  --color-charcoal-elevated: #1D2027;
+  --color-charcoal-border: rgba(255, 255, 255, 0.08);
+  --color-charcoal-border-hover: rgba(255, 255, 255, 0.18);
+  --color-charcoal-muted: #71717A;
 
-  /* Enriched Forest Green & Emerald Palette */
+  /* Secondary Status Accent (Forest Green) */
   --color-forest-deep: #0D2818;
-  --color-forest-dark: #1B3B2B;
-  --color-forest-primary: #26523C;
-  --color-forest-vibrant: #2D6A4F;
-  --color-forest-emerald: #10B981;
+  --color-forest-dark: #163527;
+  --color-forest-primary: #1F8A5B;
+  --color-forest-vibrant: #1F8A5B;
+  --color-forest-emerald: #1F8A5B;
   --color-forest-light: #34D399;
-  --color-forest-glow: rgba(45, 106, 79, 0.45);
-  --color-forest-glow-strong: rgba(16, 185, 129, 0.55);
-  --gradient-forest: linear-gradient(135deg, #10B981 0%, #2D6A4F 50%, #1B3B2B 100%);
-  --gradient-forest-surface: linear-gradient(135deg, rgba(45, 106, 79, 0.25) 0%, rgba(27, 59, 43, 0.15) 100%);
+  --color-forest-glow: rgba(31, 138, 91, 0.28);
+  --color-forest-glow-strong: rgba(31, 138, 91, 0.42);
+  --gradient-forest: linear-gradient(135deg, #34D399 0%, #1F8A5B 55%, #163527 100%);
+  --gradient-forest-surface: linear-gradient(135deg, rgba(31, 138, 91, 0.2) 0%, rgba(22, 53, 39, 0.12) 100%);
 
-  /* Enriched Crimson Red Highlights */
-  --color-crimson-deep: #9B111E;
-  --color-crimson-dark: #C1121F;
-  --color-crimson-primary: #E63946;
-  --color-crimson-light: #FF4D5E;
-  --color-crimson-bright: #FF334B;
-  --color-crimson-glow: rgba(230, 57, 70, 0.5);
-  --color-crimson-glow-strong: rgba(255, 51, 75, 0.7);
-  --gradient-crimson: linear-gradient(135deg, #FF4D5E 0%, #E63946 50%, #C1121F 100%);
-  --gradient-crimson-dark: linear-gradient(135deg, #E63946 0%, #C1121F 50%, #800F1A 100%);
+  /* Primary Action Accent (Crimson) */
+  --color-crimson-deep: #9B1C22;
+  --color-crimson-dark: #B9242A;
+  --color-crimson-primary: #E13238;
+  --color-crimson-light: #F0444A;
+  --color-crimson-bright: #F0444A;
+  --color-crimson-glow: rgba(225, 50, 56, 0.28);
+  --color-crimson-glow-strong: rgba(225, 50, 56, 0.45);
+  --gradient-crimson: linear-gradient(135deg, #F0444A 0%, #E13238 60%, #B9242A 100%);
+  --gradient-crimson-dark: linear-gradient(135deg, #E13238 0%, #B9242A 60%, #8A171C 100%);
 
-  --color-text-main: #F3F4F6;
-  --color-text-muted: #9CA3AF;
-  --color-text-dim: #6B7280;
+  /* Rating Accent (Amber) */
+  --color-amber-rating: #F5A524;
+
+  /* Text Hierarchy */
+  --color-text-main: #F4F4F5;
+  --color-text-secondary: #A1A1AA;
+  --color-text-muted: #A1A1AA;
+  --color-text-dim: #71717A;
 
   /* Continuous Corners (Squircle Geometry) */
   --squircle-xs: 6px;
@@ -51,7 +57,7 @@
 
   /* Transitions & Springs */
   --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Base Body Styles */
@@ -67,6 +73,14 @@ body {
   min-height: 100vh;
 }
 
+/* Gracefully hide native cursor only when desktop CustomCursor has mounted */
+@media (pointer: fine) {
+  body.custom-cursor-enabled,
+  body.custom-cursor-enabled * {
+    cursor: none !important;
+  }
+}
+
 /* Balanced Headlines */
 h1, h2, h3, h4, .balanced-text {
   text-wrap: balance;
@@ -74,69 +88,69 @@ h1, h2, h3, h4, .balanced-text {
 
 /* Ambient Radial Glows */
 .ambient-glow-forest {
-  background: radial-gradient(circle at 50% 30%, rgba(38, 82, 60, 0.45) 0%, rgba(16, 185, 129, 0.12) 40%, rgba(15, 17, 21, 0) 75%);
+  background: radial-gradient(circle at 50% 30%, rgba(31, 138, 91, 0.18) 0%, rgba(14, 15, 18, 0) 70%);
 }
 
 .ambient-glow-forest-intense {
-  background: radial-gradient(ellipse at 50% 25%, rgba(16, 185, 129, 0.28) 0%, rgba(45, 106, 79, 0.42) 35%, rgba(15, 17, 21, 0) 75%);
+  background: radial-gradient(ellipse at 50% 25%, rgba(31, 138, 91, 0.22) 0%, rgba(14, 15, 18, 0) 72%);
 }
 
 .ambient-glow-forest-deck {
-  background: radial-gradient(circle at 65% 50%, rgba(45, 106, 79, 0.45) 0%, rgba(27, 59, 43, 0.22) 50%, transparent 80%);
+  background: radial-gradient(circle at 65% 50%, rgba(31, 138, 91, 0.16) 0%, transparent 72%);
 }
 
 .ambient-glow-crimson {
-  background: radial-gradient(ellipse at 50% 20%, rgba(230, 57, 70, 0.32) 0%, rgba(193, 18, 31, 0.12) 45%, rgba(15, 17, 21, 0) 75%);
+  background: radial-gradient(ellipse at 50% 20%, rgba(225, 50, 56, 0.14) 0%, rgba(14, 15, 18, 0) 72%);
 }
 
 .ambient-glow-crimson-subtle {
-  background: radial-gradient(ellipse at 50% 0%, rgba(230, 57, 70, 0.18) 0%, rgba(15, 17, 21, 0) 65%);
+  background: radial-gradient(ellipse at 50% 0%, rgba(225, 50, 56, 0.1) 0%, rgba(14, 15, 18, 0) 65%);
 }
 
-/* Forest Green Glow & Card Utilities */
+/* Forest Green Border & Machined Card Utilities */
 .glow-forest {
-  box-shadow: 0 0 24px rgba(45, 106, 79, 0.5);
+  box-shadow: 0 0 24px rgba(31, 138, 91, 0.25);
 }
 
 .glow-forest-strong {
-  box-shadow: 0 0 32px rgba(45, 106, 79, 0.65), 0 0 12px rgba(16, 185, 129, 0.45);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 20px rgba(31, 138, 91, 0.28);
 }
 
 .border-forest-glow {
-  border: 1px solid rgba(16, 185, 129, 0.55);
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
+  border: 1.5px solid #1F8A5B;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
 
 .card-forest-glass {
-  background: rgba(22, 25, 30, 0.85);
-  border: 1px solid rgba(45, 106, 79, 0.35);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(16, 185, 129, 0.15);
+  background: #16181D;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .card-forest-glass:hover {
-  border-color: rgba(16, 185, 129, 0.65);
-  box-shadow: 0 12px 35px rgba(45, 106, 79, 0.35), inset 0 1px 0 rgba(16, 185, 129, 0.25);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .badge-forest {
-  background: rgba(27, 59, 43, 0.75);
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(31, 138, 91, 0.18);
+  border: 1px solid rgba(31, 138, 91, 0.5);
   color: #34D399;
 }
 
 /* Enhanced Crimson CTA Button */
 .btn-crimson {
-  background: linear-gradient(135deg, #FF4D5E 0%, #E63946 45%, #C1121F 100%);
-  box-shadow: 0 4px 20px rgba(230, 57, 70, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  border: 1px solid rgba(255, 77, 94, 0.4);
-  color: #FFFFFF;
+  background-color: #E13238;
+  box-shadow: 0 0 24px rgba(225, 50, 56, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(240, 68, 74, 0.5);
+  color: #F4F4F5;
   font-weight: 700;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.2s var(--ease-smooth), box-shadow 0.2s var(--ease-smooth), transform 0.15s var(--ease-smooth);
 }
 
 .btn-crimson:hover {
-  background: linear-gradient(135deg, #FF6675 0%, #FF334B 45%, #D62828 100%);
-  box-shadow: 0 6px 28px rgba(230, 57, 70, 0.58), 0 0 16px rgba(255, 77, 94, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  background-color: #F0444A;
+  box-shadow: 0 0 28px rgba(225, 50, 56, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   transform: translateY(-1px);
 }
 
@@ -146,16 +160,16 @@ h1, h2, h3, h4, .balanced-text {
 
 /* Crimson Glow Utilities */
 .glow-crimson {
-  box-shadow: 0 0 24px rgba(230, 57, 70, 0.45);
+  box-shadow: 0 0 24px rgba(225, 50, 56, 0.28);
 }
 
 .glow-crimson-strong {
-  box-shadow: 0 0 32px rgba(230, 57, 70, 0.65), 0 0 12px rgba(255, 77, 94, 0.4);
+  box-shadow: 0 0 28px rgba(225, 50, 56, 0.42);
 }
 
 .border-crimson-glow {
-  border: 1px solid rgba(230, 57, 70, 0.65);
-  box-shadow: 0 0 16px rgba(230, 57, 70, 0.35);
+  border: 1px solid rgba(225, 50, 56, 0.6);
+  box-shadow: 0 0 16px rgba(225, 50, 56, 0.24);
 }
 
 .text-crimson-gradient {
@@ -286,13 +300,10 @@ h1, h2, h3, h4, .balanced-text {
 }
 
 .bg-crimson-flow-canvas {
-  background: 
-    radial-gradient(ellipse 90% 60% at 15% 15%, rgba(155, 17, 30, 0.45) 0%, transparent 60%),
-    radial-gradient(ellipse 85% 55% at 85% 85%, rgba(193, 18, 31, 0.38) 0%, transparent 55%),
-    radial-gradient(circle 800px at 50% 40%, rgba(90, 12, 19, 0.5) 0%, transparent 70%),
-    linear-gradient(180deg, #0C0305 0%, #11070A 35%, #0B0D12 70%, #08090C 100%);
-  background-size: 200% 200%;
-  animation: crimson-flow-mesh 20s ease-in-out infinite;
+  background:
+    radial-gradient(ellipse 65% 45% at 15% 0%, rgba(225, 50, 56, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 40% at 85% 20%, rgba(31, 138, 91, 0.06) 0%, transparent 65%),
+    #0E0F12;
 }
 
 .ambient-flow-crimson-1 {
@@ -308,15 +319,22 @@ h1, h2, h3, h4, .balanced-text {
 }
 
 .card-crimson-glass {
-  background: rgba(22, 12, 15, 0.82);
-  border: 1px solid rgba(230, 57, 70, 0.3);
-  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6), 0 0 20px rgba(193, 18, 31, 0.22);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: #16181D;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .card-crimson-glass:hover {
-  border-color: rgba(255, 77, 94, 0.6);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7), 0 0 30px rgba(230, 57, 70, 0.35);
+  border-color: rgba(225, 50, 56, 0.5);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 24px rgba(225, 50, 56, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-crimson-flow-canvas,
+  .ambient-flow-crimson-1,
+  .ambient-flow-crimson-2,
+  .ambient-flow-crimson-3 {
+    animation: none !important;
+  }
 }
 

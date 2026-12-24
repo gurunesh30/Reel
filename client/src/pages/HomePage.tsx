@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { Film, Search, Sparkles, Ticket, ShieldCheck } from 'lucide-react';
 import { HeroCarousel } from '../components/catalog/HeroCarousel';
 import { MovieCard } from '../components/catalog/MovieCard';
@@ -7,6 +8,35 @@ import { MOCK_MOVIES, Movie } from '../services/api';
 import { useBooking } from '../context/BookingContext';
 import { usePrefetch } from '../hooks/usePrefetch';
 import { cn } from '../utils/cn';
+
+const EXPERIENCE_FEATURES = [
+  {
+    icon: Sparkles,
+    label: 'Screen Format',
+    title: 'IMAX Laser & 3D RealD',
+    subtitle: 'Ultra dynamic contrast',
+  },
+  {
+    icon: Film,
+    label: 'Spatial Sound',
+    title: 'Dolby Atmos 128Ch',
+    subtitle: '360-degree object audio',
+  },
+  {
+    icon: Ticket,
+    label: 'Seating Comfort',
+    title: 'VIP Plush Recliners',
+    subtitle: 'Dual-motor acoustic design',
+  },
+  {
+    icon: ShieldCheck,
+    label: 'Protected Booking',
+    title: '256-Bit SSL Encrypted',
+    subtitle: 'Instant QR mobile pass',
+  },
+];
+
+const GENRES = ['All', 'Sci-Fi', 'Action', 'Cyberpunk', 'Mystery', 'Drama', 'Adventure'];
 
 export function HomePage() {
   const { setSelectedMovie, activeCity, selectedDate } = useBooking();
@@ -45,96 +75,92 @@ export function HomePage() {
           }}
         />
 
-        {/* Experience Highlights Matrix with Glassmorphism */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="card-forest-glass p-5 rounded-2xl group hover:border-emerald-400/60 transition-all shadow-lg hover:shadow-[0_8px_24px_rgba(45,106,79,0.25)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] text-emerald-300 font-extrabold tracking-wider uppercase">Screen Format</span>
+        {/* Experience Highlights Strip */}
+        <div className="max-w-7xl mx-auto px-6 py-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {EXPERIENCE_FEATURES.map(({ icon: Icon, label, title, subtitle }) => (
+              <div
+                key={label}
+                className="p-4 sm:p-5 rounded-2xl bg-[#16181D] border border-white/[0.08] hover:border-white/[0.18] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors"
+              >
+                <div className="flex items-center gap-2 mb-2">
+                  <Icon className="w-4 h-4 text-[#34D399] shrink-0" />
+                  <span className="font-mono text-[11px] text-[#34D399] font-semibold tracking-wider uppercase">
+                    {label}
+                  </span>
+                </div>
+                <span className="text-sm font-bold text-[#F4F4F5] block">{title}</span>
+                <span className="text-xs text-[#A1A1AA] mt-1 block">{subtitle}</span>
               </div>
-              <span className="text-sm font-black text-white block">IMAX Laser & 3D RealD</span>
-              <span className="text-[11px] text-gray-400 mt-1 block">Ultra dynamic contrast</span>
-            </div>
-
-            <div className="card-forest-glass p-5 rounded-2xl group hover:border-emerald-400/60 transition-all shadow-lg hover:shadow-[0_8px_24px_rgba(45,106,79,0.25)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Film className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] text-emerald-300 font-extrabold tracking-wider uppercase">Spatial Sound</span>
-              </div>
-              <span className="text-sm font-black text-white block">Dolby Atmos 128Ch</span>
-              <span className="text-[11px] text-gray-400 mt-1 block">360-degree object audio</span>
-            </div>
-
-            <div className="card-forest-glass p-5 rounded-2xl group hover:border-emerald-400/60 transition-all shadow-lg hover:shadow-[0_8px_24px_rgba(45,106,79,0.25)]">
-              <div className="flex items-center gap-2 mb-2">
-                <Ticket className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] text-emerald-300 font-extrabold tracking-wider uppercase">Seating Comfort</span>
-              </div>
-              <span className="text-sm font-black text-white block">VIP Plush Recliners</span>
-              <span className="text-[11px] text-gray-400 mt-1 block">Dual-motor acoustic design</span>
-            </div>
-
-            <div className="card-forest-glass p-5 rounded-2xl group hover:border-emerald-400/60 transition-all shadow-lg hover:shadow-[0_8px_24px_rgba(45,106,79,0.25)]">
-              <div className="flex items-center gap-2 mb-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-                <span className="text-[11px] text-emerald-300 font-extrabold tracking-wider uppercase">Protected Booking</span>
-              </div>
-              <span className="text-sm font-black text-white block">256-Bit SSL Encrypted</span>
-              <span className="text-[11px] text-gray-400 mt-1 block">Instant QR mobile pass</span>
-            </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* 2. Movie Discovery & Catalog Matrix */}
-      <section id="catalog-matrix" className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <section id="catalog-matrix" className="max-w-7xl mx-auto px-6 py-8 space-y-8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <span className="text-xs font-bold uppercase tracking-widest text-[#FF4D5E]">
+            <span className="font-mono text-xs font-semibold uppercase tracking-widest text-[#E13238]">
               Catalog Matrix
             </span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-white balanced-text">
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-[#F4F4F5] balanced-text mt-1">
               Now Showing in {activeCity}
             </h2>
           </div>
 
           {/* Search input bar */}
           <div className="relative w-full md:w-80">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="Filter movies by title or keyword..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#16191E] border border-white/10 text-sm text-white placeholder-gray-500 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 outline-none transition-all shadow-inner"
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#16181D] border border-white/[0.08] text-sm text-[#F4F4F5] placeholder-[#71717A] focus:border-[#1F8A5B] focus:ring-1 focus:ring-[#1F8A5B]/30 outline-none transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
             />
           </div>
         </div>
 
-        {/* Genre Filter Strip */}
+        {/* Genre Filter Strip with Framer Motion layoutId sliding pill */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-          {['All', 'Sci-Fi', 'Action', 'Cyberpunk', 'Mystery', 'Drama', 'Adventure'].map(
-            (genre) => (
+          {GENRES.map((genre) => {
+            const isActive = selectedGenre === genre;
+            return (
               <button
                 key={genre}
                 type="button"
+                data-cursor="button"
                 onClick={() => setSelectedGenre(genre)}
                 className={cn(
-                  'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 shrink-0 cursor-pointer',
-                  selectedGenre === genre
-                    ? 'bg-[#2D6A4F] text-white shadow-lg shadow-[#2D6A4F]/40 border border-emerald-400/60 scale-105'
-                    : 'bg-[#16191E] text-gray-400 hover:text-white hover:bg-[#1B3B2B]/40 border border-white/5 hover:border-emerald-500/20'
+                  'relative px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors duration-200 shrink-0 cursor-pointer active:scale-[0.98]',
+                  isActive
+                    ? 'text-[#F4F4F5]'
+                    : 'text-[#A1A1AA] hover:text-[#F4F4F5] bg-[#16181D] border border-white/[0.08] hover:border-white/[0.18]'
                 )}
               >
-                {genre}
+                {isActive && (
+                  <motion.span
+                    layoutId="activeGenrePill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-[#1F8A5B] border border-[#34D399]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
+                  />
+                )}
+                <span className="relative z-10">{genre}</span>
               </button>
-            )
-          )}
+            );
+          })}
         </div>
 
-        {/* Movies Matrix Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+        {/* Movies Matrix Grid: 3 columns when <= 6 items to avoid orphan 5th card */}
+        <div
+          className={cn(
+            'grid gap-6',
+            filteredMovies.length <= 6
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+              : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+          )}
+        >
           {filteredMovies.map((movie) => (
             <MovieCard
               key={movie.id}
@@ -147,15 +173,16 @@ export function HomePage() {
 
         {filteredMovies.length === 0 && (
           <div className="py-20 text-center space-y-3">
-            <Film className="w-10 h-10 text-gray-600 mx-auto" />
-            <p className="text-gray-400 font-medium">No movies found matching "{searchQuery}"</p>
+            <Film className="w-10 h-10 text-[#71717A] mx-auto" />
+            <p className="text-[#A1A1AA] font-medium">No movies found matching "{searchQuery}"</p>
             <button
               type="button"
+              data-cursor="button"
               onClick={() => {
                 setSearchQuery('');
                 setSelectedGenre('All');
               }}
-              className="px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold text-white hover:bg-white/20"
+              className="px-4 py-2 rounded-xl bg-[#16181D] border border-white/[0.12] text-xs font-semibold text-[#F4F4F5] hover:border-white/[0.24] active:scale-[0.98] transition-all cursor-pointer"
             >
               Clear Filters
             </button>
