@@ -3,27 +3,113 @@
  * and Keyspace Expiration Listener (Problem 3A) for automatic SEAT_AVAILABLE broadcasts.
  */
 
+import 'dotenv/config';
 import Redis from 'ioredis';
-import dotenv from 'dotenv';
 import { logger } from './logger.js';
 
-dotenv.config();
-
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
+const DEFAULT_REDIS_URL = 'redis://127.0.0.1:6379';
+const REDIS_URL = process.env.REDIS_URL || DEFAULT_REDIS_URL;
+const USING_DEFAULT_REDIS_URL = !process.env.REDIS_URL;
+const MAX_RETRY_DELAY_MS = 30000;
+const ERROR_LOG_THROTTLE_MS = 30000;
 export const HOLD_TTL_SECONDS = 300; // 5-minute seat hold TTL
 
+function getSanitizedRedisTarget(urlString: string): string {
+  try {
+    const parsed = new URL(urlString);
+    return `${parsed.protocol}//${parsed.hostname}:${parsed.port || '6379'}`;
+  } catch {
+    return 'invalid-redis-url';
+  }
+}
+
+const REDIS_TARGET = getSanitizedRedisTarget(REDIS_URL);
+
+function getErrorReason(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+
+  const errnoErr = err as NodeJS.ErrnoException & { errors?: unknown[] };
+  if (errnoErr.code) return errnoErr.code;
+  if (err.message) return err.message;
+
+  if (Array.isArray(errnoErr.errors)) {
+    for (const sub of errnoErr.errors) {
+      if (sub instanceof Error) {
+        const subCode = (sub as NodeJS.ErrnoException).code;
+        if (subCode) return subCode;
+        if (sub.message) return sub.message;
+      }
+    }
+  }
+
+  return err.name || 'UNKNOWN_ERROR';
+}
+
 function createRedisClient(name: string): Redis {
+  let retryAttempt = 0;
+  let lastLoggedCode: string | null = null;
+  let lastLoggedAt = 0;
+  let suppressedErrors = 0;
+
   const client = new Redis(REDIS_URL, {
     lazyConnect: true,
     maxRetriesPerRequest: 3,
     enableReadyCheck: true,
     retryStrategy(times) {
-      return Math.min(times * 200, 3000);
+      retryAttempt = times;
+      return Math.min(500 * Math.pow(2, times - 1), MAX_RETRY_DELAY_MS);
     },
   });
 
-  client.on('connect', () => logger.info({ client: name }, 'Redis connected'));
-  client.on('error', (err) => logger.warn({ client: name, err: err.message }, 'Redis error'));
+  client.on('connect', () => {
+    logger.info(
+      { client: name, target: REDIS_TARGET, usingDefaultUrl: USING_DEFAULT_REDIS_URL },
+      'Redis connected'
+    );
+  });
+
+  client.on('ready', () => {
+    if (suppressedErrors > 0 || retryAttempt > 0) {
+      logger.info(
+        { client: name, target: REDIS_TARGET, recoveredAfterAttempts: retryAttempt, suppressedErrors },
+        'Redis connection recovered'
+      );
+    }
+    retryAttempt = 0;
+    lastLoggedCode = null;
+    lastLoggedAt = 0;
+    suppressedErrors = 0;
+  });
+
+  client.on('error', (err) => {
+    const code = getErrorReason(err);
+    const now = Date.now();
+    const shouldLog = code !== lastLoggedCode || now - lastLoggedAt >= ERROR_LOG_THROTTLE_MS;
+
+    if (!shouldLog) {
+      suppressedErrors += 1;
+      return;
+    }
+
+    const nextRetryMs = Math.min(500 * Math.pow(2, Math.max(retryAttempt - 1, 0)), MAX_RETRY_DELAY_MS);
+    logger.warn(
+      {
+        client: name,
+        target: REDIS_TARGET,
+        usingDefaultUrl: USING_DEFAULT_REDIS_URL,
+        code,
+        retryAttempt,
+        nextRetryMs,
+        suppressedErrors,
+        err,
+      },
+      'Redis error'
+    );
+
+    lastLoggedCode = code;
+    lastLoggedAt = now;
+    suppressedErrors = 0;
+  });
 
   return client;
 }
@@ -113,9 +199,12 @@ export async function initRedisSubscriptions(
       onShowEvent(event);
     });
 
-    logger.info('Redis Pub/Sub and keyspace expiration subscriptions active');
+    logger.info({ target: REDIS_TARGET }, 'Redis Pub/Sub and keyspace expiration subscriptions active');
   } catch (err) {
-    logger.warn({ err }, 'Redis unavailable during startup — running in degraded mode');
+    logger.warn(
+      { target: REDIS_TARGET, code: getErrorReason(err), err },
+      'Redis unavailable during startup — running in degraded mode'
+    );
   }
 }
 
@@ -128,7 +217,7 @@ export async function checkRedisHealth(): Promise<{ status: 'healthy' | 'unhealt
     return {
       status: 'unhealthy',
       latencyMs: Date.now() - start,
-      error: err instanceof Error ? err.message : String(err),
+      error: getErrorReason(err),
     };
   }
 }

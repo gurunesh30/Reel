@@ -10,7 +10,7 @@ dotenv.config();
 
 const connectionString =
   process.env.DATABASE_URL ||
-  'postgres://postgres:postgrespassword@localhost:5432/cinema_booking';
+  'postgres://postgres:postgrespassword@127.0.0.1:5433/cinema_booking';
 
 const poolConfig: PoolConfig = {
   connectionString,

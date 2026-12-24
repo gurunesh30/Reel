@@ -4,10 +4,10 @@
  * structured logging, observability endpoints, and graceful shutdown.
  */
 
+import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import dotenv from 'dotenv';
 import { Subject } from 'rxjs';
 import { pool, checkDatabaseHealth } from './config/db.js';
 import { prisma } from './config/prisma.js';
@@ -26,8 +26,6 @@ import showsRouter from './routes/shows.js';
 import seatsRouter from './routes/seats.js';
 import { createPaymentsRouter } from './routes/payments.js';
 
-dotenv.config();
-
 const app = express();
 app.set('trust proxy', 1);
 
@@ -40,6 +38,7 @@ app.use(
   cors({
     origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
     credentials: true,
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-turnstile-token', 'x-request-id', 'Last-Event-ID'],
   })
 );
 app.use(cookieParser());
