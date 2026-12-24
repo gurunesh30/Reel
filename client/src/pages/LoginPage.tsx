@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Lock,
   Mail,
@@ -41,6 +41,8 @@ const MOCK_CREDENTIALS = [
 export function LoginPage() {
   const { currentUser, login, logout, activeCity, setActiveCity } = useBooking();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTo = (location.state as { from?: string } | null)?.from || '/home';
 
   const [activeTab, setActiveTab] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -74,7 +76,7 @@ export function LoginPage() {
       login(user);
       setIsLoading(false);
       triggerSuccessToast(`Welcome back, ${user.name}!`);
-      navigate('/home');
+      navigate(redirectTo, { replace: true });
     }, 450);
   };
 
@@ -94,7 +96,7 @@ export function LoginPage() {
       login(user);
       setIsLoading(false);
       triggerSuccessToast(`Account created successfully for ${user.name}!`);
-      navigate('/home');
+      navigate(redirectTo, { replace: true });
     }, 450);
   };
 

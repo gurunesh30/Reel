@@ -1,6 +1,7 @@
 /**
  * React Hook: useSSE
- * Subscribes to real-time seat lock and booking broadcasts via StreamService
+ * Subscribes to real-time seat lock, expiry, and booking broadcasts via StreamService
+ * with automatic exponential backoff reconnection and seat-map resync callback.
  */
 
 import { useEffect, useState, useRef } from 'react';
@@ -11,31 +12,40 @@ interface UseSSEOptions {
   showId: string;
   currentUserId: string;
   onSeatUpdate: (seatId: string, newStatus: SeatStatus, event: SSEEvent) => void;
+  onReconnect?: (lastEventId: string | null) => void;
 }
 
-export function useSSE({ showId, currentUserId, onSeatUpdate }: UseSSEOptions) {
+export function useSSE({ showId, currentUserId, onSeatUpdate, onReconnect }: UseSSEOptions) {
   const [isConnected, setIsConnected] = useState<boolean>(true);
+  const [isReconnecting, setIsReconnecting] = useState<boolean>(false);
   const [lastEvent, setLastEvent] = useState<SSEEvent | null>(null);
+  const [lastEventId, setLastEventId] = useState<string | null>(null);
+
   const onSeatUpdateRef = useRef(onSeatUpdate);
+  const onReconnectRef = useRef(onReconnect);
 
   useEffect(() => {
     onSeatUpdateRef.current = onSeatUpdate;
   }, [onSeatUpdate]);
 
   useEffect(() => {
+    onReconnectRef.current = onReconnect;
+  }, [onReconnect]);
+
+  useEffect(() => {
     if (!showId) return;
 
-    setIsConnected(true);
-
-    // Subscribe to SSE stream for this show
     const subscription = streamService.getShowStream(showId).subscribe({
       next: (event) => {
         setLastEvent(event);
+        if (event.id) {
+          setLastEventId(event.id);
+        }
 
         let targetStatus: SeatStatus;
         if (event.type === 'SEAT_HELD') {
           targetStatus = event.userId === currentUserId ? 'held_by_you' : 'held_by_others';
-        } else if (event.type === 'SEAT_RELEASED') {
+        } else if (event.type === 'SEAT_RELEASED' || event.type === 'SEAT_AVAILABLE') {
           targetStatus = 'available';
         } else if (event.type === 'SEAT_BOOKED') {
           targetStatus = 'booked';
@@ -50,18 +60,29 @@ export function useSSE({ showId, currentUserId, onSeatUpdate }: UseSSEOptions) {
       },
     });
 
-    // Start live SSE background broadcast simulation for interactive real-time experience
-    const stopSimulation = streamService.startLiveSimulation(showId, currentUserId);
+    const disconnect = streamService.connectShowStream(showId, currentUserId, {
+      onStatusChange: (status) => {
+        setIsConnected(status === 'connected');
+        setIsReconnecting(status === 'reconnecting');
+      },
+      onReconnect: (resumedFromId) => {
+        setLastEventId(resumedFromId);
+        onReconnectRef.current?.(resumedFromId);
+      },
+    });
 
     return () => {
       subscription.unsubscribe();
-      stopSimulation();
+      disconnect();
       setIsConnected(false);
+      setIsReconnecting(false);
     };
   }, [showId, currentUserId]);
 
   return {
     isConnected,
+    isReconnecting,
     lastEvent,
+    lastEventId,
   };
 }

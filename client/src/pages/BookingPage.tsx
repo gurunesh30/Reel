@@ -11,13 +11,12 @@ import { cn } from '../utils/cn';
 export function BookingPage() {
   const {
     selectedMovie,
-    setSelectedMovie,
     selectedDate,
     setSelectedDate,
     selectedShow,
     setSelectedShow,
-    selectedSeats,
     setSelectedSeats,
+    setHoldExpiresAt,
     activeCity,
     currentUser,
   } = useBooking();
@@ -65,6 +64,10 @@ export function BookingPage() {
 
   const handleSelectShow = (show: Show) => {
     setSelectedShow(show);
+    if (currentUser.isGuest) {
+      navigate('/login', { state: { from: '/booking' } });
+      return;
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -74,15 +77,18 @@ export function BookingPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // If a show is selected, render the interactive Seat Grid
-  if (selectedShow) {
+  // If a show is selected and user is authenticated, render the interactive Seat Grid (Page 4)
+  if (selectedShow && !currentUser.isGuest) {
     return (
       <SeatGrid
         show={selectedShow}
         movie={selectedMovie}
         userId={currentUser.email}
         onProceedToPayment={handleProceedToPayment}
-        onBack={() => setSelectedShow(null)}
+        onBack={() => {
+          setSelectedShow(null);
+          setHoldExpiresAt(null);
+        }}
       />
     );
   }

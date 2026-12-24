@@ -13,6 +13,7 @@ import { HomePage } from './pages/HomePage';
 import { BookingPage } from './pages/BookingPage';
 import { PaymentPage } from './pages/PaymentPage';
 import { LoginPage } from './pages/LoginPage';
+import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { CommandMenu } from './components/shared/CommandMenu';
 import { MOCK_MOVIES, MOCK_THEATRES, Movie, Theatre } from './services/api';
 import { ShieldCheck, Film, Heart } from 'lucide-react';
@@ -56,7 +57,14 @@ function AppContent() {
           <Route path="/" element={<Navigate to="/home" replace />} />
           <Route path="/home" element={<HomePage />} />
           <Route path="/booking" element={<BookingPage />} />
-          <Route path="/payment" element={<PaymentPage />} />
+          <Route
+            path="/payment"
+            element={
+              <ProtectedRoute>
+                <PaymentPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<LoginPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />

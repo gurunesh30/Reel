@@ -8,6 +8,15 @@ export interface UserProfile {
   tier?: string;
 }
 
+interface PersistedBookingState {
+  activeCity: string;
+  selectedMovie: Movie;
+  selectedDate: string;
+  selectedShow: Show | null;
+  selectedSeats: Seat[];
+  holdExpiresAt: number | null;
+}
+
 interface BookingContextType {
   // Auth state
   currentUser: UserProfile;
@@ -23,9 +32,11 @@ interface BookingContextType {
   setSelectedDate: (date: string) => void;
   selectedShow: Show | null;
   setSelectedShow: (show: Show | null) => void;
-  // Selected seats & checkout state
+  // Selected seats, hold timer & checkout state
   selectedSeats: Seat[];
   setSelectedSeats: (seats: Seat[]) => void;
+  holdExpiresAt: number | null;
+  setHoldExpiresAt: (expiresAt: number | null) => void;
   receipt: BookingReceipt | null;
   setReceipt: (receipt: BookingReceipt | null) => void;
   // Global modal shortcuts
@@ -33,19 +44,43 @@ interface BookingContextType {
   setIsCommandMenuOpen: (open: boolean) => void;
 }
 
+const BOOKING_STORAGE_KEY = 'reel_booking_state';
+const AUTH_STORAGE_KEY = 'reel_auth_user';
+
 const DEFAULT_USER: UserProfile = {
   name: 'Cinephile Member',
   email: 'member@reelcinema.com',
   tier: 'VIP Pass Holder',
 };
 
+function loadPersistedBooking(): Partial<PersistedBookingState> {
+  try {
+    const raw = localStorage.getItem(BOOKING_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<PersistedBookingState>;
+
+    // Discard expired holds so users never reload into a stale countdown
+    if (parsed.holdExpiresAt && parsed.holdExpiresAt <= Date.now()) {
+      return {
+        ...parsed,
+        selectedSeats: [],
+        holdExpiresAt: null,
+      };
+    }
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
 const BookingContext = createContext<BookingContextType | undefined>(undefined);
 
 export function BookingProvider({ children }: { children: ReactNode }) {
-  // Initialize user from localStorage if present
+  const persisted = loadPersistedBooking();
+
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => {
     try {
-      const stored = localStorage.getItem('reel_auth_user');
+      const stored = localStorage.getItem(AUTH_STORAGE_KEY);
       if (stored) {
         return JSON.parse(stored);
       }
@@ -55,19 +90,36 @@ export function BookingProvider({ children }: { children: ReactNode }) {
     return DEFAULT_USER;
   });
 
-  const [activeCity, setActiveCity] = useState<string>('Metropolis');
-  const [selectedMovie, setSelectedMovie] = useState<Movie>(MOCK_MOVIES[0]);
-  const [selectedDate, setSelectedDate] = useState<string>('2026-11-01');
-  const [selectedShow, setSelectedShow] = useState<Show | null>(null);
-  const [selectedSeats, setSelectedSeats] = useState<Seat[]>([]);
+  const [activeCity, setActiveCity] = useState<string>(persisted.activeCity || 'Metropolis');
+  const [selectedMovie, setSelectedMovie] = useState<Movie>(persisted.selectedMovie || MOCK_MOVIES[0]);
+  const [selectedDate, setSelectedDate] = useState<string>(persisted.selectedDate || '2026-11-01');
+  const [selectedShow, setSelectedShow] = useState<Show | null>(persisted.selectedShow ?? null);
+  const [selectedSeats, setSelectedSeats] = useState<Seat[]>(persisted.selectedSeats || []);
+  const [holdExpiresAt, setHoldExpiresAt] = useState<number | null>(persisted.holdExpiresAt ?? null);
   const [receipt, setReceipt] = useState<BookingReceipt | null>(null);
   const [isCommandMenuOpen, setIsCommandMenuOpen] = useState<boolean>(false);
 
-  // Sync user changes to localStorage
+  // Persist booking state across reloads (including active hold timer)
+  useEffect(() => {
+    try {
+      const state: PersistedBookingState = {
+        activeCity,
+        selectedMovie,
+        selectedDate,
+        selectedShow,
+        selectedSeats,
+        holdExpiresAt,
+      };
+      localStorage.setItem(BOOKING_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [activeCity, selectedMovie, selectedDate, selectedShow, selectedSeats, holdExpiresAt]);
+
   const login = (user: UserProfile) => {
     setCurrentUser(user);
     try {
-      localStorage.setItem('reel_auth_user', JSON.stringify(user));
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
     } catch {
       // Ignore storage errors
     }
@@ -82,7 +134,7 @@ export function BookingProvider({ children }: { children: ReactNode }) {
     };
     setCurrentUser(guestUser);
     try {
-      localStorage.removeItem('reel_auth_user');
+      localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
       // Ignore
     }
@@ -104,6 +156,8 @@ export function BookingProvider({ children }: { children: ReactNode }) {
         setSelectedShow,
         selectedSeats,
         setSelectedSeats,
+        holdExpiresAt,
+        setHoldExpiresAt,
         receipt,
         setReceipt,
         isCommandMenuOpen,

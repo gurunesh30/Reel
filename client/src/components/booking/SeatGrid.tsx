@@ -15,6 +15,7 @@ import { SeatItem } from './SeatItem';
 import { TimerBanner } from './TimerBanner';
 import { SeatGridSkeleton } from '../shared/SkeletonLoader';
 import { triggerConflictAlert, triggerUndoToast } from '../shared/UndoToast';
+import { useBooking } from '../../context/BookingContext';
 import { cn } from '../../utils/cn';
 
 interface SeatGridProps {
@@ -79,6 +80,9 @@ export function SeatGrid({
     },
   });
 
+  const { holdExpiresAt: persistedHoldExpiresAt, setHoldExpiresAt: setPersistedHoldExpiresAt } =
+    useBooking();
+
   // Sync initial loaded seats with optimistic store
   useEffect(() => {
     if (rawSeats.length > 0) {
@@ -86,12 +90,30 @@ export function SeatGrid({
     }
   }, [rawSeats, setAllSeats]);
 
-  // Real-Time SSE Subscription for concurrent remote user holds
-  const { isConnected } = useSSE({
+  // Persist active hold timer across browser reloads
+  useEffect(() => {
+    if (holdExpiresAt) {
+      setPersistedHoldExpiresAt(holdExpiresAt);
+    }
+  }, [holdExpiresAt, setPersistedHoldExpiresAt]);
+
+  const effectiveHoldExpiresAt = holdExpiresAt ?? persistedHoldExpiresAt;
+
+  // Real-Time SSE Subscription for concurrent remote user holds with reconnect resync
+  const { isConnected, isReconnecting } = useSSE({
     showId: show.id,
     currentUserId: userId,
     onSeatUpdate: (seatId, newStatus) => {
       updateSeatStatus(seatId, newStatus);
+    },
+    onReconnect: () => {
+      api.getSeatMap(show.id)
+        .then((freshSeats) => {
+          setRawSeats(freshSeats);
+        })
+        .catch((err) => {
+          console.error('Failed to resync seat map after SSE reconnect:', err);
+        });
     },
   });
 
@@ -103,13 +125,34 @@ export function SeatGrid({
     seats: seats.filter((s) => s.row === row),
   }));
 
+  // Arrow-key navigation handler across the accessible seat grid
+  const handleSeatNavigate = (rowIdx: number, colIdx: number, key: string) => {
+    let nextRow = rowIdx;
+    let nextCol = colIdx;
+    const maxRow = seatsByRow.length - 1;
+    const maxCol = Math.max(0, (seatsByRow[rowIdx]?.seats.length ?? 1) - 1);
+
+    if (key === 'ArrowUp') nextRow = Math.max(0, rowIdx - 1);
+    if (key === 'ArrowDown') nextRow = Math.min(maxRow, rowIdx + 1);
+    if (key === 'ArrowLeft') nextCol = Math.max(0, colIdx - 1);
+    if (key === 'ArrowRight') nextCol = Math.min(maxCol, colIdx + 1);
+    if (key === 'Home') nextCol = 0;
+    if (key === 'End') nextCol = maxCol;
+
+    const target = document.querySelector<HTMLButtonElement>(
+      `button[data-seat-row="${nextRow}"][data-seat-col="${nextCol}"]:not([disabled])`
+    );
+    target?.focus();
+  };
+
   return (
     <div className="relative min-h-screen bg-[#0F1115] text-white flex flex-col justify-between">
       {/* 1. Sticky Countdown Hold Timer Banner */}
       <TimerBanner
-        expiresAt={holdExpiresAt}
+        expiresAt={effectiveHoldExpiresAt}
         onExpire={() => {
           clearAllHolds();
+          setPersistedHoldExpiresAt(null);
           triggerConflictAlert('Reservation session expired. Please re-select your seats.');
         }}
         selectedCount={selectedSeats.length}
@@ -180,9 +223,18 @@ export function SeatGrid({
             </div>
 
             {/* Matrix of Seats */}
-            <div className="w-full max-w-2xl flex flex-col items-center gap-3 sm:gap-3.5 my-2">
-              {seatsByRow.map(({ row, isVip, seats: rowSeats }) => (
-                <div key={row} className="flex items-center gap-2 sm:gap-3 w-full justify-center">
+            <div
+              role="grid"
+              aria-label={`Seat map for ${movie.title} at ${show.theatreName}`}
+              className="w-full max-w-2xl flex flex-col items-center gap-3 sm:gap-3.5 my-2"
+            >
+              {seatsByRow.map(({ row, seats: rowSeats }, rowIdx) => (
+                <div
+                  key={row}
+                  role="row"
+                  aria-label={`Row ${row}`}
+                  className="flex items-center gap-2 sm:gap-3 w-full justify-center"
+                >
                   {/* Left Row Identifier */}
                   <span className="w-5 text-xs font-mono font-bold text-gray-500 text-right select-none">
                     {row}
@@ -192,7 +244,13 @@ export function SeatGrid({
                   <div className="flex items-center gap-1.5 sm:gap-2">
                     {rowSeats.map((seat, seatIdx) => (
                       <React.Fragment key={seat.id}>
-                        <SeatItem seat={seat} onToggle={toggleSeat} />
+                        <SeatItem
+                          seat={seat}
+                          rowIndex={rowIdx}
+                          colIndex={seatIdx}
+                          onToggle={toggleSeat}
+                          onNavigate={handleSeatNavigate}
+                        />
                         {/* Aisle walkaways after seat 2 and 8 */}
                         {(seatIdx === 1 || seatIdx === 7) && (
                           <div className="w-3 sm:w-5" />
@@ -208,6 +266,16 @@ export function SeatGrid({
                 </div>
               ))}
             </div>
+            {isReconnecting && (
+              <p className="mt-2 text-xs text-amber-400" role="status">
+                Reconnecting live seat updates...
+              </p>
+            )}
+            {!isConnected && !isReconnecting && (
+              <p className="mt-2 text-xs text-gray-400" role="status">
+                Live stream paused — seat status refreshes on reconnect.
+              </p>
+            )}
 
             {/* VIP Label Tag */}
             <div className="mt-4 flex items-center gap-2 text-xs text-amber-400/90 font-medium bg-amber-950/20 px-3 py-1 rounded-full border border-amber-500/20">
