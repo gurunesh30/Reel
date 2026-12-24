@@ -16,9 +16,12 @@ export function BookingPage() {
     selectedShow,
     setSelectedShow,
     setSelectedSeats,
+    holdExpiresAt,
     setHoldExpiresAt,
     activeCity,
     currentUser,
+    guestSessionId,
+    savePendingBooking,
   } = useBooking();
 
   const navigate = useNavigate();
@@ -64,26 +67,34 @@ export function BookingPage() {
 
   const handleSelectShow = (show: Show) => {
     setSelectedShow(show);
-    if (currentUser.isGuest) {
-      navigate('/login', { state: { from: '/booking' } });
-      return;
-    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleProceedToPayment = (seats: Seat[]) => {
     setSelectedSeats(seats);
+    if (currentUser.isGuest && selectedShow) {
+      savePendingBooking({
+        showId: selectedShow.id,
+        seatIds: seats.map((s) => s.id),
+        holdExpiresAt: holdExpiresAt ?? seats.find((s) => s.expiresAt)?.expiresAt ?? null,
+        returnTo: '/payment',
+      });
+      navigate('/auth?redirect=/payment', { state: { from: '/payment' } });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     navigate('/payment');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // If a show is selected and user is authenticated, render the interactive Seat Grid (Page 4)
-  if (selectedShow && !currentUser.isGuest) {
+  // If a show is selected, render the interactive Seat Grid (Page 4) for both guests and signed-in users
+  if (selectedShow) {
+    const seatOwnerId = currentUser.isGuest ? `guest:${guestSessionId}` : currentUser.email;
     return (
       <SeatGrid
         show={selectedShow}
         movie={selectedMovie}
-        userId={currentUser.email}
+        userId={seatOwnerId}
         onProceedToPayment={handleProceedToPayment}
         onBack={() => {
           setSelectedShow(null);

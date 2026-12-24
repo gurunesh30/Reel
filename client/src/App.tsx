@@ -5,6 +5,7 @@
  */
 
 import React from 'react';
+import { MotionConfig } from 'framer-motion';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { BookingProvider, useBooking } from './context/BookingContext';
 import { CinematicBackground } from './components/layout/CinematicBackground';
@@ -15,6 +16,7 @@ import { PaymentPage } from './pages/PaymentPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { CommandMenu } from './components/shared/CommandMenu';
+import { CustomCursor } from './components/ui/CustomCursor';
 import { MOCK_MOVIES, MOCK_THEATRES, Movie, Theatre } from './services/api';
 import { ShieldCheck, Film, Heart } from 'lucide-react';
 
@@ -45,6 +47,8 @@ function AppContent() {
 
   return (
     <div className="relative min-h-screen flex flex-col text-white selection:bg-[#E63946] selection:text-white">
+      <CustomCursor />
+
       {/* 1. Flowing Dark Crimson Ambient Background */}
       <CinematicBackground />
 
@@ -65,6 +69,7 @@ function AppContent() {
               </ProtectedRoute>
             }
           />
+          <Route path="/auth" element={<LoginPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<LoginPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
@@ -86,8 +91,8 @@ function AppContent() {
       />
 
       {/* 5. Cinematic Global Footer */}
-      <footer className="w-full border-t border-white/10 bg-[#0A0C10]/90 backdrop-blur-xl py-8 px-4 sm:px-8 mt-16">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-400">
+      <footer className="w-full border-t border-white/[0.06] bg-[#0E0F12]/90 backdrop-blur-xl py-8 mt-16">
+        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-400">
           <div className="flex items-center gap-3">
             <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-[#9B111E] to-[#E63946] flex items-center justify-center text-white font-black text-xs">
               R
@@ -114,8 +119,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <BookingProvider>
-      <AppContent />
-    </BookingProvider>
+    <MotionConfig reducedMotion="user">
+      <BookingProvider>
+        <AppContent />
+      </BookingProvider>
+    </MotionConfig>
   );
 }

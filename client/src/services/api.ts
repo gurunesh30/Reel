@@ -274,11 +274,52 @@ export const api = {
   },
 
   /**
-   * Redis SETNX hold locking simulation:
-   * SET hold:show_{id}:seat_{id} {userId} NX EX 300
+   * Redis SETNX hold locking simulation (or backend call when VITE_API_URL is set):
+   * SET hold:show_{id}:seat_{id} {owner} NX EX 300
    * Throws 409 Conflict if already locked by another user.
    */
-  async holdSeat(showId: string, seatId: string, userId: string): Promise<{ success: boolean; expiresAt: number; seatId: string }> {
+  async holdSeat(
+    showId: string,
+    seatId: string,
+    userId: string,
+    options?: { turnstileToken?: string; isGuest?: boolean }
+  ): Promise<{ success: boolean; expiresAt: number; seatId: string }> {
+    const apiBase = (
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
+    if (apiBase) {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (options?.turnstileToken) {
+        headers['x-turnstile-token'] = options.turnstileToken;
+      }
+
+      const res = await fetch(`${apiBase}/api/seats/hold`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          showId,
+          seatId,
+          userId,
+          isGuest: options?.isGuest ?? false,
+          guestSessionId: options?.isGuest ? userId.replace(/^guest:/, '') : undefined,
+          turnstileToken: options?.turnstileToken,
+        }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const err = new Error(body.message || body.error || 'Unable to hold seat');
+        (err as unknown as { status: number }).status = res.status;
+        throw err;
+      }
+
+      return res.json();
+    }
+
     await new Promise((res) => setTimeout(res, 150));
 
     const existing = activeSeatHolds.get(seatId);
@@ -299,6 +340,114 @@ export const api = {
       success: true,
       expiresAt,
       seatId,
+    };
+  },
+
+  /**
+   * Atomically transfers guest seat holds to an authenticated user while preserving TTL.
+   * Uses POST /api/seats/claim-hold when VITE_API_URL is configured; otherwise transfers in-memory.
+   */
+  async claimHold(payload: {
+    showId: string;
+    seatIds: string[];
+    guestSessionId: string;
+    userId: string;
+    accessToken?: string;
+  }): Promise<{
+    success: boolean;
+    showId: string;
+    claimed: string[];
+    expired: string[];
+    conflicts: string[];
+    expiresAt: number | null;
+  }> {
+    const apiBase = (
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
+    if (apiBase) {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (payload.accessToken) {
+        headers.Authorization = `Bearer ${payload.accessToken}`;
+      }
+
+      const res = await fetch(`${apiBase}/api/seats/claim-hold`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          showId: payload.showId,
+          seatIds: payload.seatIds,
+          guestSessionId: payload.guestSessionId,
+          userId: payload.userId,
+        }),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const err = new Error(body.message || body.error || 'Failed to claim guest seat hold');
+        (err as unknown as { status: number }).status = res.status;
+        throw err;
+      }
+
+      const data = await res.json();
+      return {
+        ...data,
+        claimed: Array.isArray(data.claimed)
+          ? data.claimed.map((entry: string | { seatId: string }) =>
+              typeof entry === 'string' ? entry : entry.seatId
+            )
+          : [],
+      };
+    }
+
+    await new Promise((res) => setTimeout(res, 120));
+
+    const now = Date.now();
+    const guestOwner = `guest:${payload.guestSessionId}`;
+    const claimed: string[] = [];
+    const expired: string[] = [];
+    const conflicts: string[] = [];
+    let earliestExpiresAt: number | null = null;
+
+    payload.seatIds.forEach((seatId) => {
+      const existing = activeSeatHolds.get(seatId);
+      if (!existing || existing.expiresAt <= now) {
+        activeSeatHolds.delete(seatId);
+        expired.push(seatId);
+        return;
+      }
+
+      const ownedByGuestOrUser =
+        existing.userId === guestOwner ||
+        existing.userId === payload.guestSessionId ||
+        existing.userId === payload.userId;
+
+      if (!ownedByGuestOrUser) {
+        conflicts.push(seatId);
+        return;
+      }
+
+      // Preserve existing expiresAt (mirrors Redis KEEPTTL)
+      activeSeatHolds.set(seatId, {
+        ...existing,
+        userId: payload.userId,
+      });
+      claimed.push(seatId);
+      if (earliestExpiresAt === null || existing.expiresAt < earliestExpiresAt) {
+        earliestExpiresAt = existing.expiresAt;
+      }
+    });
+
+    return {
+      success: claimed.length > 0 && expired.length === 0 && conflicts.length === 0,
+      showId: payload.showId,
+      claimed,
+      expired,
+      conflicts,
+      expiresAt: earliestExpiresAt,
     };
   },
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   ChevronLeft,
@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { useBooking } from '../context/BookingContext';
 import { api, BookingReceipt } from '../services/api';
-import { triggerSuccessToast } from '../components/shared/UndoToast';
+import { TimerBanner } from '../components/booking/TimerBanner';
+import { triggerSuccessToast, triggerConflictAlert } from '../components/shared/UndoToast';
 import { cn } from '../utils/cn';
 
 export function PaymentPage() {
@@ -22,12 +23,17 @@ export function PaymentPage() {
     selectedMovie,
     selectedShow,
     selectedSeats,
+    setSelectedSeats,
+    holdExpiresAt,
+    setHoldExpiresAt,
+    clearPendingBooking,
     receipt,
     setReceipt,
     currentUser,
   } = useBooking();
 
   const navigate = useNavigate();
+  const hasExpiredRef = useRef(false);
 
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'apple_pay' | 'google_pay'>('card');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
@@ -39,6 +45,22 @@ export function PaymentPage() {
   const tax = subtotal * 0.08;
   const convenienceFee = selectedSeats.length > 0 ? 2.5 : 0;
   const totalAmount = subtotal + tax + convenienceFee;
+
+  const handleHoldExpire = useCallback(() => {
+    if (hasExpiredRef.current) return;
+    hasExpiredRef.current = true;
+    setHoldExpiresAt(null);
+    setSelectedSeats([]);
+    clearPendingBooking();
+    triggerConflictAlert('Your seat hold expired before payment completed. Please re-select your seats.');
+    navigate('/booking', { replace: true });
+  }, [setHoldExpiresAt, setSelectedSeats, clearPendingBooking, navigate]);
+
+  useEffect(() => {
+    if (!receipt && selectedSeats.length > 0 && holdExpiresAt && holdExpiresAt <= Date.now()) {
+      handleHoldExpire();
+    }
+  }, [receipt, selectedSeats.length, holdExpiresAt, handleHoldExpire]);
 
   const handleConfirmPayment = async () => {
     if (!selectedShow) return;
@@ -61,6 +83,9 @@ export function PaymentPage() {
         idempotencyKey,
       });
 
+      setHoldExpiresAt(null);
+      setSelectedSeats([]);
+      clearPendingBooking();
       setReceipt(response);
       triggerSuccessToast('Tickets confirmed! Pass generated.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -87,6 +112,9 @@ export function PaymentPage() {
         qrCodeData: `REELPASS-${idempotencyKey}`,
         bookedAt: new Date().toISOString(),
       };
+      setHoldExpiresAt(null);
+      setSelectedSeats([]);
+      clearPendingBooking();
       setReceipt(fallbackReceipt);
       triggerSuccessToast('Booking confirmed successfully!');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -250,15 +278,21 @@ export function PaymentPage() {
 
   // 3. Normal Payment Checkout Form
   return (
-    <section className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-      <button
-        type="button"
-        onClick={() => navigate('/booking')}
-        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 hover:text-white transition-colors cursor-pointer"
-      >
-        <ChevronLeft className="w-4 h-4" />
-        <span>Back to Seat Map</span>
-      </button>
+    <>
+      <TimerBanner
+        expiresAt={holdExpiresAt}
+        selectedCount={selectedSeats.length}
+        onExpire={handleHoldExpire}
+      />
+      <section className="max-w-3xl mx-auto px-4 py-8 space-y-6">
+        <button
+          type="button"
+          onClick={() => navigate('/booking')}
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 hover:text-white transition-colors cursor-pointer"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          <span>Back to Seat Map</span>
+        </button>
 
       <div className="rounded-3xl bg-[#16191E] border border-white/10 p-6 sm:p-8 space-y-6 shadow-2xl">
         <div>
@@ -436,6 +470,7 @@ export function PaymentPage() {
           )}
         </button>
       </div>
-    </section>
+      </section>
+    </>
   );
 }

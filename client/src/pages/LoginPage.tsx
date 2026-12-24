@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import {
   Lock,
@@ -14,9 +14,11 @@ import {
   LogIn,
   LogOut,
   UserPlus,
+  Clock,
 } from 'lucide-react';
 import { useBooking, UserProfile } from '../context/BookingContext';
-import { triggerSuccessToast } from '../components/shared/UndoToast';
+import { TurnstileWidget } from '../components/auth/TurnstileWidget';
+import { triggerSuccessToast, triggerConflictAlert } from '../components/shared/UndoToast';
 import { cn } from '../utils/cn';
 
 const MOCK_CREDENTIALS = [
@@ -38,18 +40,56 @@ const MOCK_CREDENTIALS = [
   },
 ];
 
+function getSafeRedirect(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
+    return '/home';
+  }
+  return raw;
+}
+
 export function LoginPage() {
-  const { currentUser, login, logout, activeCity, setActiveCity } = useBooking();
+  const {
+    currentUser,
+    login,
+    logout,
+    activeCity,
+    setActiveCity,
+    setSelectedSeats,
+    setHoldExpiresAt,
+    getPendingBooking,
+    clearPendingBooking,
+    claimGuestHold,
+  } = useBooking();
   const navigate = useNavigate();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from || '/home';
 
-  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>('signin');
+  const searchParams = new URLSearchParams(location.search);
+  const queryRedirect = searchParams.get('redirect');
+  const stateFrom = (location.state as { from?: string } | null)?.from;
+  const redirectTo = getSafeRedirect(queryRedirect || stateFrom);
+  const pendingBooking = getPendingBooking();
+
+  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>(
+    location.pathname === '/signup' ? 'signup' : 'signin'
+  );
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [city, setCity] = useState(activeCity);
   const [isLoading, setIsLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    setTurnstileResetSignal((prev) => prev + 1);
+  }, []);
+
+  const handleTabChange = (tab: 'signin' | 'signup') => {
+    if (tab === activeTab) return;
+    setActiveTab(tab);
+    resetTurnstile();
+  };
 
   // Quick fill handler
   const handleAutoFill = (cred: typeof MOCK_CREDENTIALS[0]) => {
@@ -59,45 +99,191 @@ export function LoginPage() {
     triggerSuccessToast(`Filled mock credentials for ${cred.name}`);
   };
 
-  const handleSignIn = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-
-    setTimeout(() => {
-      // Find matching mock user or construct user
-      const matched = MOCK_CREDENTIALS.find((c) => c.email.toLowerCase() === email.toLowerCase());
-      const user: UserProfile = {
-        name: matched ? matched.name : (name || email.split('@')[0] || 'Cinephile User'),
-        email: email || 'user@reelcinema.com',
-        isGuest: false,
-        tier: matched ? matched.tier : 'Member Pass',
-      };
-
-      login(user);
-      setIsLoading(false);
-      triggerSuccessToast(`Welcome back, ${user.name}!`);
+  const completeAuthRedirect = async (user: UserProfile, token?: string) => {
+    const pending = getPendingBooking();
+    if (!pending) {
       navigate(redirectTo, { replace: true });
-    }, 450);
+      return;
+    }
+
+    if (pending.holdExpiresAt && pending.holdExpiresAt <= Date.now()) {
+      clearPendingBooking();
+      setHoldExpiresAt(null);
+      setSelectedSeats([]);
+      triggerConflictAlert('Your seat hold expired while signing in. Please select your seats again.');
+      navigate('/booking', { replace: true });
+      return;
+    }
+
+    try {
+      const claimResult = await claimGuestHold({
+        showId: pending.showId,
+        seatIds: pending.seatIds,
+        userId: user.email,
+        accessToken: token,
+      });
+
+      if (claimResult.expired.length > 0 || claimResult.claimed.length === 0) {
+        clearPendingBooking();
+        setHoldExpiresAt(null);
+        setSelectedSeats([]);
+        triggerConflictAlert(
+          'Your held seats expired during sign-in. Please re-select your seats.'
+        );
+        navigate('/booking', { replace: true });
+        return;
+      }
+
+      if (claimResult.conflicts.length > 0) {
+        clearPendingBooking();
+        setHoldExpiresAt(null);
+        setSelectedSeats([]);
+        triggerConflictAlert(
+          'One or more held seats are no longer available. Please choose again.'
+        );
+        navigate('/booking', { replace: true });
+        return;
+      }
+
+      clearPendingBooking();
+      navigate(getSafeRedirect(pending.returnTo || '/payment'), { replace: true });
+    } catch {
+      clearPendingBooking();
+      setHoldExpiresAt(null);
+      setSelectedSeats([]);
+      triggerConflictAlert('Could not reclaim your held seats. Please re-select your seats.');
+      navigate('/booking', { replace: true });
+    }
   };
 
-  const handleSignUp = (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
+    if (!turnstileToken) {
+      triggerConflictAlert('Please complete the verification check first.');
+      return;
+    }
 
-    setTimeout(() => {
-      const user: UserProfile = {
-        name: name || 'New Cinephile',
-        email: email || 'member@reelcinema.com',
-        isGuest: false,
-        tier: 'Standard Member',
-      };
+    setIsLoading(true);
+    const apiBase = (
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
+    try {
+      let user: UserProfile;
+      let accessToken: string | undefined;
+
+      if (apiBase) {
+        const res = await fetch(`${apiBase}/api/auth/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-turnstile-token': turnstileToken,
+          },
+          credentials: 'include',
+          body: JSON.stringify({ email, password, turnstileToken }),
+        });
+
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.message || body.error || 'Sign in failed. Please try again.');
+        }
+
+        const data = await res.json();
+        accessToken = data.accessToken || data.token;
+        user = {
+          name: data.user?.name || name || email.split('@')[0] || 'Cinephile User',
+          email: data.user?.email || email,
+          isGuest: false,
+          tier: data.user?.tier || 'Member Pass',
+        };
+      } else {
+        await new Promise((res) => setTimeout(res, 350));
+        const matched = MOCK_CREDENTIALS.find((c) => c.email.toLowerCase() === email.toLowerCase());
+        user = {
+          name: matched ? matched.name : (name || email.split('@')[0] || 'Cinephile User'),
+          email: email || 'user@reelcinema.com',
+          isGuest: false,
+          tier: matched ? matched.tier : 'Member Pass',
+        };
+      }
+
+      login(user, accessToken);
+      triggerSuccessToast(`Welcome back, ${user.name}!`);
+      await completeAuthRedirect(user, accessToken);
+    } catch (err) {
+      triggerConflictAlert(err instanceof Error ? err.message : 'Sign in failed. Please retry.');
+      resetTurnstile();
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!turnstileToken) {
+      triggerConflictAlert('Please complete the verification check first.');
+      return;
+    }
+
+    setIsLoading(true);
+    const apiBase = (
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_URL || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+
+    try {
+      let user: UserProfile;
+      let accessToken: string | undefined;
+
+      if (apiBase) {
+        const res = await fetch(`${apiBase}/api/auth/register`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-turnstile-token': turnstileToken,
+          },
+          credentials: 'include',
+          body: JSON.stringify({ name, email, password, city, turnstileToken }),
+        });
+
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.message || body.error || 'Account creation failed. Please try again.');
+        }
+
+        const data = await res.json();
+        accessToken = data.accessToken || data.token;
+        user = {
+          name: data.user?.name || name || 'New Cinephile',
+          email: data.user?.email || email,
+          isGuest: false,
+          tier: data.user?.tier || 'Standard Member',
+        };
+      } else {
+        await new Promise((res) => setTimeout(res, 350));
+        user = {
+          name: name || 'New Cinephile',
+          email: email || 'member@reelcinema.com',
+          isGuest: false,
+          tier: 'Standard Member',
+        };
+      }
 
       setActiveCity(city);
-      login(user);
-      setIsLoading(false);
+      login(user, accessToken);
       triggerSuccessToast(`Account created successfully for ${user.name}!`);
-      navigate(redirectTo, { replace: true });
-    }, 450);
+      await completeAuthRedirect(user, accessToken);
+    } catch (err) {
+      triggerConflictAlert(
+        err instanceof Error ? err.message : 'Account creation failed. Please retry.'
+      );
+      resetTurnstile();
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handleGuestContinue = () => {
@@ -210,11 +396,22 @@ export function LoginPage() {
 
         {/* Main Auth Form Card */}
         <div className="rounded-3xl bg-[#16191E]/95 border border-white/10 p-6 sm:p-8 space-y-6 shadow-2xl backdrop-blur-xl">
+          {pendingBooking && (
+            <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#1B3B2B]/40 border border-emerald-500/30 text-xs text-emerald-200">
+              <Clock className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>
+                Your {pendingBooking.seatIds.length} held seat
+                {pendingBooking.seatIds.length > 1 ? 's are' : ' is'} waiting. Sign in or create an
+                account to continue straight to payment with your timer intact.
+              </span>
+            </div>
+          )}
+
           {/* Tabs for Sign In vs Sign Up */}
           <div className="grid grid-cols-2 p-1.5 rounded-2xl bg-[#0F1115] border border-white/5">
             <button
               type="button"
-              onClick={() => setActiveTab('signin')}
+              onClick={() => handleTabChange('signin')}
               className={cn(
                 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all',
                 activeTab === 'signin'
@@ -228,7 +425,7 @@ export function LoginPage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('signup')}
+              onClick={() => handleTabChange('signup')}
               className={cn(
                 'py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all',
                 activeTab === 'signup'
@@ -278,10 +475,26 @@ export function LoginPage() {
                 </div>
               </div>
 
+              <div className="space-y-1.5 pt-1">
+                <TurnstileWidget
+                  onVerify={(token) => setTurnstileToken(token)}
+                  onExpire={() => setTurnstileToken(null)}
+                  onError={() =>
+                    triggerConflictAlert('Verification check encountered an error. Please retry.')
+                  }
+                  resetSignal={turnstileResetSignal}
+                />
+                {!turnstileToken && (
+                  <p className="text-[11px] text-gray-400 text-center">
+                    Complete verification to enable Sign In.
+                  </p>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={isLoading}
-                className="w-full btn-crimson py-3.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 mt-4 cursor-pointer"
+                disabled={isLoading || !turnstileToken}
+                className="w-full btn-crimson py-3.5 rounded-xl text-sm font-extrabold flex items-center justify-center gap-2 mt-4 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
                   <span className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
@@ -365,10 +578,26 @@ export function LoginPage() {
                 </div>
               </div>
 
+              <div className="space-y-1.5 pt-1">
+                <TurnstileWidget
+                  onVerify={(token) => setTurnstileToken(token)}
+                  onExpire={() => setTurnstileToken(null)}
+                  onError={() =>
+                    triggerConflictAlert('Verification check encountered an error. Please retry.')
+                  }
+                  resetSignal={turnstileResetSignal}
+                />
+                {!turnstileToken && (
+                  <p className="text-[11px] text-gray-400 text-center">
+                    Complete verification to enable account creation.
+                  </p>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={isLoading}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#1B3B2B] to-[#2D6A4F] hover:from-[#26523C] hover:to-[#388E3C] text-white font-extrabold text-sm flex items-center justify-center gap-2 border border-emerald-400/40 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer mt-4"
+                disabled={isLoading || !turnstileToken}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#1B3B2B] to-[#2D6A4F] hover:from-[#26523C] hover:to-[#388E3C] text-white font-extrabold text-sm flex items-center justify-center gap-2 border border-emerald-400/40 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer mt-4 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isLoading ? (
                   <span className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" />

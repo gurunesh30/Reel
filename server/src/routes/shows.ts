@@ -141,7 +141,8 @@ router.get('/:showId/seats', validate({ params: showIdParamSchema }), async (req
     }
 
     const seats = show.screen.seats.map((seat, idx) => {
-      const heldByUserId = holdOwners[idx] ?? undefined;
+      const rawOwner = holdOwners[idx];
+      const heldByUserId = rawOwner ? rawOwner.replace(/^(user|guest):/, '') : undefined;
       const status = bookedSeatIds.has(seat.seat_id)
         ? 'booked'
         : heldByUserId
